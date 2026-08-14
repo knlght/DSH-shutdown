@@ -1,0 +1,16 @@
+{
+  "id": "dsh-external/dsh-shutdown",
+  "version": "0.1.0",
+  "main": "./lib/index.js",
+  "description": "一键关机：Settings 新增「关机」页，二次确认后优雅退出 DSH 服务进程",
+  "engines": {
+    "dsh": ">=0.0.1"
+  },
+  "contributes": {
+    "tools": [],
+    "skills": []
+  },
+  "client": {
+    "main": "./lib/client.js"
+  }
+}
