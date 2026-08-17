@@ -2,9 +2,9 @@
 
 <!-- Hero -->
 <div align="center">
-  <b style="font-size: 1.15em;">One-click shutdown for DeepSeek Harness</b><br /><br />
-  Settings page · double confirmation · graceful exit<br /><br />
-  <b>Closing the browser no longer leaves a background process behind</b>.
+  <b style="font-size: 1.15em;">One-click shutdown / restart for DeepSeek Harness</b><br /><br />
+  Settings page · double confirmation · graceful exit / auto restart<br /><br />
+  <b>Closing the browser no longer leaves a background process behind, and you can restart with one click</b>.
 </div>
 
 <div align="center">
@@ -13,13 +13,14 @@
 
 ## ✨ Why
 
-Closing the browser does **not** stop the dsh background service——it keeps holding the port and memory. This plugin adds an in-page shutdown entry, no CLI needed.
+Closing the browser does **not** stop the dsh background service——it keeps holding the port and memory. This plugin adds an in-page shutdown/restart entry, no CLI needed.
 
 ## ✨ Features
 
-- **🖥️ Settings page**: a new "Shutdown" section at the bottom of the sidebar
-- **🛡️ Double confirmation**: click "Shut down DSH service" → "Confirm / Cancel" buttons appear, preventing accidents
-- **✅ Success feedback**: a green "shut down successfully" panel renders immediately (and tries to close the tab)
+- **🖥️ Settings page**: a new "Service Control" section at the bottom of the sidebar
+- **🛡️ Double confirmation**: click "Shut down" or "Restart" → "Confirm / Cancel" buttons appear, preventing accidents
+- **✅ Success feedback**: a green "shut down successfully / restarting" panel renders immediately (and tries to close the tab)
+- **🔁 Auto restart**: the restart request makes the host process exit with a special code; the `launcher/dsh-web.ps1` launcher catches it (root `dsh-web.cmd`/`dsh-web.ps1` are shortcuts) and relaunches `dsh web`
 - **🎨 Native look**: all colors reference DSH theme tokens (`--dsw-alias-*`), light/dark adaptive
 
 ## 📦 Install
@@ -32,6 +33,7 @@ dsh plugin --profile web add <this repo / npm package>
 ## 🧠 Design notes
 
 - Shutdown endpoint: `/_dsh/shutdown` (POST only) —— responds "shutting down" first, then `process.exit(0)` after 500ms
+- Restart endpoint: `/_dsh/restart` (POST only) —— responds "restarting" first, then exits with code 42 after 500ms; `dsh-web.ps1` catches that code and relaunches `dsh web`
 - Session logs are appended per event; exiting while idle is safe. Let an in-flight turn finish first
 - Browsers only allow scripts to close windows they opened——manually opened tabs keep the success panel, so the result is always visible
 
