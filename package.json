@@ -1,6 +1,6 @@
 {
   "name": "dsh-shutdown",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DeepSeek Harness 关机插件：Settings 增加「关机」页，一键优雅退出 DSH 服务（先响应页面再退出进程）。",
   "keywords": [
     "deepseek",
@@ -17,12 +17,17 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "lib",
+    "lib/index.js",
+    "lib/client.js",
     "cordis.patch.yml",
     "README.md",
     "README_EN.md",
     "dsh.plugin.json"
   ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/knlght/DSH-shutdown.git"
+  },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"
   },
