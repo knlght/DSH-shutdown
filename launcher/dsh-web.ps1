@@ -1,8 +1,10 @@
 ﻿# dsh-web.ps1 — DeepSeek Harness quick launcher
 #
-# Starts `dsh web` (the DeepSeek Harness browser UI) in the foreground,
-# waits until the server is accepting connections, then opens it in a NEW
-# Microsoft Edge window.
+# Starts `dsh web` (the DeepSeek Harness browser UI) in the foreground and lets
+# dsh hand the UI to the browser itself: dsh opens the authenticated (?token=...)
+# URL only after the whole plugin tree has settled (loader.await()) — a far more
+# accurate readiness signal than probing the TCP port, because the port starts
+# listening while plugins are still loading.
 #
 # dsh-web.cmd launches this script in HIDDEN mode by default (no terminal
 # window stays open; output goes to dsh-web-hidden.log). Run this .ps1
@@ -53,18 +55,6 @@ if (Test-Path -LiteralPath $workspace -PathType Container) {
 $url = "http://127.0.0.1:$Port"
 
 # --- helpers -----------------------------------------------------------------
-function Get-EdgePath {
-    $candidates = @(
-        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-        "${env:LOCALAPPDATA}\Microsoft\Edge\Application\msedge.exe"
-    )
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath $c) { return $c }
-    }
-    return $null
-}
-
 function Test-PortUp {
     param([int]$P)
     try {
@@ -82,15 +72,10 @@ function Test-PortUp {
     }
 }
 
-function Open-InEdgeNewWindow {
+function Open-InDefaultBrowser {
     param([string]$Url)
-    $edge = Get-EdgePath
-    if ($edge) {
-        Start-Process -FilePath $edge -ArgumentList '--new-window', $Url
-        Write-Host "[dsh-web] Opening $Url in a new Edge window."
-    } else {
-        Write-Warning "[dsh-web] Microsoft Edge not found — please open $Url manually."
-    }
+    Start-Process $Url
+    Write-Host "[dsh-web] Opening $Url in the default browser."
 }
 
 # --- already running? --------------------------------------------------------
@@ -100,11 +85,17 @@ $serverCode = 0
 $firstRun = $true
 
 do {
-    # 首次启动时若端口已被占用，说明服务已在运行，直接打开页面并退出。
+    # 首次启动时若端口已被占用，先等 3 秒复测：服务可能正处于关闭过程（TCP 半开
+    # 会被误判为“已在运行”，导致只开浏览器却撞上 ERR_CONNECTION_REFUSED）。
+    # 复测仍占用才算真的已在运行；释放了则继续正常启动流程。
     if ($firstRun -and (Test-PortUp $Port)) {
-        Write-Host "[dsh-web] Port $Port is already serving (harness already running)."
-        Open-InEdgeNewWindow $url
-        exit 0
+        Start-Sleep -Seconds 3
+        if (Test-PortUp $Port) {
+            Write-Host "[dsh-web] Port $Port is already serving (harness already running)."
+            Open-InDefaultBrowser $url
+            exit 0
+        }
+        Write-Host "[dsh-web] Port $Port was still releasing; proceeding to start the harness."
     }
     $isFirstRun = $firstRun
     $firstRun = $false
@@ -121,44 +112,9 @@ do {
         Add-Content -LiteralPath $hiddenLog -Value "===== dsh web starting at $(Get-Date -Format o) =====" -ErrorAction SilentlyContinue
     }
 
-    # --- background watcher: open Edge the moment the server is ready ------------
     Write-Host "[dsh-web] Starting DeepSeek Harness on $url ..."
-    Write-Host "[dsh-web] Edge will open automatically; press Ctrl+C to stop the server."
-
-    $watcher = Start-Job -ArgumentList $url, $Port -ScriptBlock {
-        param($u, $p)
-        $deadline = (Get-Date).AddSeconds(60)
-        while ((Get-Date) -lt $deadline) {
-            try {
-                $client = New-Object System.Net.Sockets.TcpClient
-                $result = $client.BeginConnect('127.0.0.1', $p, $null, $null)
-                if ($result.AsyncWaitHandle.WaitOne(300)) {
-                    $client.EndConnect($result)
-                    $client.Close()
-                    $candidates = @(
-                        "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
-                        "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
-                        "${env:LOCALAPPDATA}\Microsoft\Edge\Application\msedge.exe"
-                    )
-                    $edge = $null
-                    foreach ($c in $candidates) {
-                        if (Test-Path -LiteralPath $c) { $edge = $c; break }
-                    }
-                    if ($edge) {
-                        Start-Process -FilePath $edge -ArgumentList '--new-window', $u
-                    } else {
-                        Write-Output "NO_EDGE $u"
-                    }
-                    return
-                }
-                $client.Close()
-            } catch {
-                # server not ready yet — keep polling
-            }
-            Start-Sleep -Milliseconds 500
-        }
-        Write-Output "TIMEOUT $u"
-    }
+    Write-Host "[dsh-web] The browser opens automatically once the harness is fully ready."
+    Write-Host "[dsh-web] Press Ctrl+C to stop the server."
 
     # --- run the server in the foreground ----------------------------------------
     try {
@@ -168,6 +124,9 @@ do {
         $prevEAP = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
+            # 浏览器交给 dsh 自己打开：它在整个插件树加载完成（loader.await() 落定）
+            # 之后才打开带 token 的 URL，这个就绪判断远比探测 TCP 端口准确 ——
+            # 端口开始 listen 时，插件其实还在加载。
             if ($Hidden) {
                 & dsh web --port $Port *>> $hiddenLog
             } else {
@@ -187,9 +146,6 @@ do {
             Write-Host "[dsh-web] FATAL: $_" -ForegroundColor Red
         }
         $serverCode = 1
-    } finally {
-        Stop-Job -Job $watcher -ErrorAction SilentlyContinue | Out-Null
-        Remove-Job -Job $watcher -Force -ErrorAction SilentlyContinue | Out-Null
     }
 
     if ($serverCode -eq $restartExitCode) {
